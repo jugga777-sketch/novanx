@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NOVANX - Conformité RGPD Simplifiée</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        novanx: { dark: '#0F1D4D', blue: '#1E3A8A', light: '#3B82F6', green: '#10B981' }
+                    },
+                    fontFamily: {
+                        display: ['Outfit', 'sans-serif'],
+                        body: ['DM Sans', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'DM Sans', sans-serif; }
+        h1, h2, h3, h4, h5, h6 { font-family: 'Outfit', sans-serif; }
+        .gradient-text { background: linear-gradient(135deg, #1E3A8A 0%, #10B981 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .btn-primary { background: linear-gradient(135deg, #1E3A8A 0%, #3B82F6 100%); }
+        .btn-primary:hover { box-shadow: 0 10px 40px -10px rgba(30, 58, 138, 0.5); transform: translateY(-2px); }
+        .card-hover:hover { transform: translateY(-4px); box-shadow: 0 20px 40px -12px rgba(30, 58, 138, 0.15); }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fadeIn 0.5s ease-out; }
+        .score-ring { transition: stroke-dashoffset 1s ease-out; }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-50 to-slate-100 min-h-screen">
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState, useEffect, createContext, useContext } = React;
+
+        // ============ CONTEXTES ============
+        const AuthContext = createContext(null);
+        const DataContext = createContext(null);
+
+        const useAuth = () => useContext(AuthContext);
+        const useData = () => useContext(DataContext);
+
+        // ============ DONNÉES INITIALES ============
+        const initialData = {
+            traitements: [
+                { id: '1', nom: 'Gestion des clients', finalite: 'Gestion de la relation client et facturation', baseLegale: 'Contrat', categories: ['Identité', 'Contact', 'Facturation'], dureeConservation: '5 ans', statut: 'conforme' },
+                { id: '2', nom: 'Newsletter marketing', finalite: 'Envoi de communications commerciales', baseLegale: 'Consentement', categories: ['Email', 'Préférences'], dureeConservation: '3 ans', statut: 'attention' },
+                { id: '3', nom: 'Gestion RH', finalite: 'Gestion du personnel et paie', baseLegale: 'Obligation légale', categories: ['Identité', 'Bancaire'], dureeConservation: '50 ans', statut: 'conforme' },
+            ],
+            demandes: [
+                { id: '1', type: 'acces', demandeur: 'jean.dupont@email.com', dateReception: '2024-12-10', dateLimite: '2025-01-10', statut: 'en_cours', description: 'Demande de copie des données' },
+                { id: '2', type: 'suppression', demandeur: 'alice.bernard@email.com', dateReception: '2024-12-15', dateLimite: '2025-01-15', statut: 'nouveau', description: 'Demande de suppression de compte' },
+            ],
+            sousTraitants: [
+                { id: '1', nom: 'Google Analytics', service: 'Analyse web', pays: 'États-Unis', clausesContractuelles: true, niveauRisque: 'moyen' },
+                { id: '2', nom: 'Shopify', service: 'E-commerce', pays: 'Canada', clausesContractuelles: true, niveauRisque: 'faible' },
+                { id: '3', nom: 'OVH', service: 'Hébergement', pays: 'France', clausesContractuelles: true, niveauRisque: 'faible' },
+            ],
+            alertes: [
+                { id: '1', titre: 'Demande d\'accès urgente', message: 'La demande de jean.dupont@email.com expire dans 5 jours', priorite: 'haute', lu: false },
+                { id: '2', titre: 'Audit sous-traitant', message: 'Audit Google Analytics prévu le 01/02/2025', priorite: 'moyenne', lu: false },
+            ]
+        };
+
+        // ============ PROVIDERS ============
+        const AuthProvider = ({ children }) => {
+            const [user, setUser] = useState(null);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                const saved = localStorage.getItem('novanx_user');
+                if (saved) setUser(JSON.parse(saved));
+                setLoading(false);
+            }, []);
+
+            const login = (email) => {
+                const u = { email, name: email.split('@')[0] };
+                setUser(u);
+                localStorage.setItem('novanx_user', JSON.stringify(u));
+            };
+
+            const logout = () => {
+                setUser(null);
+                localStorage.removeItem('novanx_user');
+            };
+
+            return (
+                <AuthContext.Provider value={{ user, loading, login, logout, isAuthenticated: !!user }}>
+                    {children}
+                </AuthContext.Provider>
+            );
+        };
+
+        const DataProvider = ({ children }) => {
+            const [data, setData] = useState(initialData);
+
+            const getStats = () => ({
+                totalTraitements: data.traitements.length,
+                traitementsConformes: data.traitements.filter(t => t.statut === 'conforme').length,
+                demandesEnCours: data.demandes.filter(d => d.statut !== 'termine').length,
+                sousTraitants: data.sousTraitants.length,
+                alertesNonLues: data.alertes.filter(a => !a.lu).length,
+                scoreConformite: Math.round((data.traitements.filter(t => t.statut === 'conforme').length / data.traitements.length) * 100)
+            });
+
+            const addTraitement = (t) => setData(prev => ({ ...prev, traitements: [...prev.traitements, { ...t, id: Date.now().toString() }] }));
+            const addDemande = (d) => setData(prev => ({ ...prev, demandes: [...prev.demandes, { ...d, id: Date.now().toString() }] }));
+            const updateDemande = (id, updates) => setData(prev => ({ ...prev, demandes: prev.demandes.map(d => d.id === id ? { ...d, ...updates } : d) }));
+            const markAlertRead = (id) => setData(prev => ({ ...prev, alertes: prev.alertes.map(a => a.id === id ? { ...a, lu: true } : a) }));
+
+            return (
+                <DataContext.Provider value={{ ...data, getStats, addTraitement, addDemande, updateDemande, markAlertRead }}>
+                    {children}
+                </DataContext.Provider>
+            );
+        };
+
+        // ============ COMPOSANTS UI ============
+        const ScoreGauge = ({ score }) => {
+            const radius = 70;
+            const circumference = radius * 2 * Math.PI;
+            const offset = circumference - (score / 100) * circumference;
+            const color = score >= 80 ? '#10B981' : score >= 60 ? '#F59E0B' : '#EF4444';
+
+            return (
+                <div className="relative inline-flex items-center justify-center">
+                    <svg width="160" height="160" className="transform -rotate-90">
+                        <circle cx="80" cy="80" r={radius} fill="none" stroke="#e5e7eb" strokeWidth="12" />
+                        <circle cx="80" cy="80" r={radius} fill="none" stroke={color} strokeWidth="12" strokeLinecap="round"
+                            strokeDasharray={circumference} strokeDashoffset={offset} className="score-ring" />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center">
+                        <span className="text-4xl font-bold" style={{ color }}>{score}%</span>
+                        <span className="text-sm text-gray-500">{score >= 80 ? 'Excellent' : score >= 60 ? 'Bon' : 'À améliorer'}</span>
+                    </div>
+                </div>
+            );
+        };
+
+        const Modal = ({ isOpen, onClose, title, children }) => {
+            if (!isOpen) return null;
+            return (
+                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={onClose}>
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-hidden animate-fade-in" onClick={e => e.stopPropagation()}>
+                        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                            <h2 className="text-xl font-bold">{title}</h2>
+                            <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-lg">✕</button>
+                        </div>
+                        <div className="p-6 overflow-y-auto max-h-[calc(90vh-80px)]">{children}</div>
+                    </div>
+                </div>
+            );
+        };
+
+        // ============ CHATBOT ============
+        const Chatbot = () => {
+            const [isOpen, setIsOpen] = useState(false);
+            const [messages, setMessages] = useState([
+                { type: 'bot', content: 'Bonjour ! Je suis l\'assistant NOVANX. Comment puis-je vous aider avec le RGPD ?' }
+            ]);
+            const [input, setInput] = useState('');
+
+            const knowledge = {
+                rgpd: 'Le RGPD est le Règlement Général sur la Protection des Données, en vigueur depuis mai 2018. Il encadre le traitement des données personnelles dans l\'UE.',
+                traitement: 'Un traitement de données est toute opération sur des données personnelles : collecte, stockage, modification, consultation, etc. Documentez-les dans le registre.',
+                consentement: 'Le consentement doit être libre, spécifique, éclairé et univoque. Pour les cookies non essentiels, obtenez-le AVANT de les déposer.',
+                droits: 'Les personnes ont le droit d\'accès, rectification, effacement, portabilité, opposition et limitation. Vous avez 1 mois pour répondre.',
+                violation: 'En cas de violation, documentez l\'incident, évaluez les risques, notifiez la CNIL sous 72h si risque, informez les personnes si risque élevé.',
+                amende: 'Les sanctions RGPD peuvent atteindre 20 millions d\'euros ou 4% du CA mondial annuel.'
+            };
+
+            const getResponse = (msg) => {
+                const lower = msg.toLowerCase();
+                if (lower.includes('bonjour') || lower.includes('salut')) return 'Bonjour ! Comment puis-je vous aider ?';
+                if (lower.includes('rgpd') || lower.includes('règlement')) return knowledge.rgpd;
+                if (lower.includes('traitement') || lower.includes('registre')) return knowledge.traitement;
+                if (lower.includes('consentement') || lower.includes('cookie')) return knowledge.consentement;
+                if (lower.includes('droit') || lower.includes('accès') || lower.includes('suppression')) return knowledge.droits;
+                if (lower.includes('violation') || lower.includes('fuite') || lower.includes('incident')) return knowledge.violation;
+                if (lower.includes('amende') || lower.includes('sanction')) return knowledge.amende;
+                if (lower.includes('merci')) return 'Je vous en prie ! N\'hésitez pas si vous avez d\'autres questions.';
+                return 'Je peux vous aider sur : RGPD, traitements, consentements, droits des personnes, violations, sanctions. Que voulez-vous savoir ?';
+            };
+
+            const send = () => {
+                if (!input.trim()) return;
+                setMessages(prev => [...prev, { type: 'user', content: input }]);
+                setTimeout(() => {
+                    setMessages(prev => [...prev, { type: 'bot', content: getResponse(input) }]);
+                }, 500);
+                setInput('');
+            };
+
+            return (
+                <div className="fixed bottom-6 right-6 z-50">
+                    {isOpen && (
+                        <div className="absolute bottom-20 right-0 w-80 sm:w-96 h-[450px] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-fade-in">
+                            <div className="bg-gradient-to-r from-novanx-blue to-novanx-light p-4 flex items-center justify-between">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-xl">🤖</div>
+                                    <div className="text-white">
+                                        <h3 className="font-semibold">Assistant NOVANX</h3>
+                                        <p className="text-xs opacity-70">Expert RGPD</p>
+                                    </div>
+                                </div>
+                                <button onClick={() => setIsOpen(false)} className="text-white hover:bg-white/10 p-2 rounded-lg">✕</button>
+                            </div>
+                            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                                {messages.map((m, i) => (
+                                    <div key={i} className={`flex ${m.type === 'user' ? 'justify-end' : 'justify-start'}`}>
+                                        <div className={`max-w-[80%] p-3 rounded-2xl text-sm ${m.type === 'user' ? 'bg-novanx-green text-white rounded-tr-sm' : 'bg-gray-100 text-gray-800 rounded-tl-sm'}`}>
+                                            {m.content}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                            <div className="p-4 border-t">
+                                <div className="flex gap-2">
+                                    <input value={input} onChange={e => setInput(e.target.value)} onKeyPress={e => e.key === 'Enter' && send()}
+                                        placeholder="Posez votre question..." className="flex-1 px-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-novanx-blue/30" />
+                                    <button onClick={send} className="p-2 bg-gradient-to-r from-novanx-blue to-novanx-light text-white rounded-xl hover:shadow-lg">➤</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    <button onClick={() => setIsOpen(!isOpen)} className="w-14 h-14 rounded-full btn-primary flex items-center justify-center text-white shadow-lg hover:shadow-xl transition-all text-2xl">
+                        {isOpen ? '✕' : '💬'}
+                    </button>
+                </div>
+            );
+        };
+
+        // ============ PAGE LOGIN ============
+        const LoginPage = () => {
+            const { login } = useAuth();
+            const [isRegister, setIsRegister] = useState(false);
+            const [form, setForm] = useState({ name: '', email: '', password: '', org: '' });
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                login(form.email);
+            };
+
+            return (
+                <div className="min-h-screen flex">
+                    <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-novanx-dark via-novanx-blue to-novanx-light p-12 flex-col justify-between relative overflow-hidden">
+                        <div className="absolute inset-0 opacity-10">
+                            <div className="absolute top-20 left-20 w-72 h-72 bg-white rounded-full blur-3xl"></div>
+                            <div className="absolute bottom-20 right-20 w-96 h-96 bg-novanx-green rounded-full blur-3xl"></div>
+                        </div>
+                        <div className="relative z-10">
+                            <div className="flex items-center gap-3 mb-16">
+                                <div className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center text-white text-2xl font-bold">N</div>
+                                <span className="text-3xl font-bold text-white">NOVANX</span>
+                            </div>
+                            <h1 className="text-4xl font-bold text-white mb-6">Simplifiez votre conformité RGPD</h1>
+                            <p className="text-lg text-white/80 mb-12">La plateforme tout-en-un pour les TPE, PME et startups qui veulent être conformes sans y passer des heures.</p>
+                            <div className="space-y-4">
+                                {['Registre des traitements automatisé', 'Gestion des demandes de droits', 'Assistant IA intégré', 'Alertes automatiques'].map((f, i) => (
+                                    <div key={i} className="flex items-center gap-3 text-white/90">
+                                        <div className="w-6 h-6 rounded-full bg-novanx-green/30 flex items-center justify-center text-novanx-green">✓</div>
+                                        <span>{f}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                        <p className="relative z-10 text-white/60 text-sm">© 2024 NOVANX. Tous droits réservés.</p>
+                    </div>
+
+                    <div className="flex-1 flex items-center justify-center p-8">
+                        <div className="w-full max-w-md">
+                            <div className="lg:hidden flex items-center justify-center gap-3 mb-8">
+                                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-novanx-blue to-novanx-green flex items-center justify-center text-white font-bold">N</div>
+                                <span className="text-2xl font-bold gradient-text">NOVANX</span>
+                            </div>
+                            <div className="bg-white rounded-2xl shadow-xl p-8">
+                                <div className="text-center mb-8">
+                                    <h2 className="text-2xl font-bold text-gray-800 mb-2">{isRegister ? 'Créer un compte' : 'Bon retour !'}</h2>
+                                    <p className="text-gray-500">{isRegister ? 'Commencez votre conformité RGPD' : 'Connectez-vous à votre espace'}</p>
+                                </div>
+                                <form onSubmit={handleSubmit} className="space-y-4">
+                                    {isRegister && (
+                                        <>
+                                            <div>
+                                                <label className="block text-sm font-medium text-gray-700 mb-1">Votre nom</label>
+                                                <input type="text" value={form.name} onChange={e => setForm({...form, name: e.target.value})} placeholder="Jean Dupont"
+                                                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-novanx-blue/30" required />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium text-gray-700 mb-1">Nom de l'entreprise</label>
+                                                <input type="text" value={form.org} onChange={e => setForm({...form, org: e.target.value})} placeholder="Mon Entreprise SAS"
+                                                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-novanx-blue/30" required />
+                                            </div>
+                                        </>
+                                    )}
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                                        <input type="email" value={form.email} onChange={e => setForm({...form, email: e.target.value})} placeholder="vous@entreprise.com"
+                                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-novanx-blue/30" required />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-1">Mot de passe</label>
+                                        <input type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})} placeholder="••••••••"
+                                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-novanx-blue/30" required />
+                                    </div>
+                                    <button type="submit" className="w-full btn-primary text-white py-3 rounded-xl font-semibold transition-all">
+                                        {isRegister ? 'Créer mon compte' : 'Se connecter'} →
+                                    </button>
+                                </form>
+                                <p className="mt-6 text-center text-sm text-gray-600">
+                                    {isRegister ? 'Déjà un compte ?' : 'Pas encore de compte ?'}{' '}
+                                    <button onClick={() => setIsRegister(!isRegister)} className="text-novanx-blue font-semibold hover:underline">
+                                        {isRegister ? 'Se connecter' : 'S\'inscrire'}
+                                    </button>
+                                </p>
+                            </div>
+                            <div className="mt-6 text-center">
+                                <p className="text-sm text-gray-500 mb-2">À partir de</p>
+                                <div className="flex items-center justify-center gap-4">
+                                    <span className="px-3 py-1 bg-white rounded-full text-sm font-semibold text-novanx-blue shadow-sm">99€/mois</span>
+                                    <span className="px-3 py-1 bg-white rounded-full text-sm font-semibold text-novanx-blue shadow-sm">149€/mois</span>
+                                    <span className="px-3 py-1 bg-white rounded-full text-sm font-semibold text-novanx-blue shadow-sm">349€/mois</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // ============ DASHBOARD ============
+        const Dashboard = ({ onNavigate }) => {
+            const { user, logout } = useAuth();
+            const { traitements, demandes, sousTraitants, alertes, getStats } = useData();
+            const stats = getStats();
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">
+                    {/* Header */}
+                    <header className="bg-white border-b border-gray-100 sticky top-0 z-30">
+                        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-novanx-blue to-novanx-green flex items-center justify-center text-white font-bold">N</div>
+                                <span className="text-xl font-bold gradient-text hidden sm:block">NOVANX</span>
+                            </div>
+                            <div className="flex items-center gap-4">
+                                <span className="text-sm text-gray-600 hidden sm:block">👋 {user?.name}</span>
+                                <button onClick={logout} className="px-4 py-2 text-sm text-gray-600 hover:text-red-600 transition-colors">Déconnexion</button>
+                            </div>
+                        </div>
+                    </header>
+
+                    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+                        <div className="space-y-6 animate-fade-in">
+                            {/* Welcome */}
+                            <div>
+                                <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Bonjour, {user?.name} 👋</h1>
+                                <p className="text-gray-500 mt-1">Voici l'état de votre conformité RGPD</p>
+                            </div>
+
+                            {/* Score + Stats */}
+                            <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                                <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 flex flex-col items-center">
+                                    <h2 className="text-lg font-semibold text-gray-800 mb-4">Score global</h2>
+                                    <ScoreGauge score={stats.scoreConformite} />
+                                </div>
+                                <div className="lg:col-span-3 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                                    {[
+                                        { label: 'Traitements', value: stats.totalTraitements, sub: `${stats.traitementsConformes} conformes`, color: 'blue', icon: '📊' },
+                                        { label: 'Demandes', value: stats.demandesEnCours, sub: 'en cours', color: 'amber', icon: '📋' },
+                                        { label: 'Sous-traitants', value: stats.sousTraitants, sub: 'documentés', color: 'purple', icon: '👥' },
+                                        { label: 'Alertes', value: stats.alertesNonLues, sub: 'non lues', color: 'red', icon: '🔔' },
+                                    ].map((s, i) => (
+                                        <div key={i} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 card-hover transition-all cursor-pointer">
+                                            <div className="text-2xl mb-2">{s.icon}</div>
+                                            <p className="text-2xl font-bold text-gray-800">{s.value}</p>
+                                            <p className="text-sm text-gray-500">{s.label}</p>
+                                            <p className="text-xs text-green-600 mt-1">✓ {s.sub}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Quick Actions */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                                {[
+                                    { label: 'Nouveau traitement', icon: '➕', color: 'from-blue-500 to-blue-600', action: () => onNavigate('traitements') },
+                                    { label: 'Voir les demandes', icon: '📋', color: 'from-green-500 to-green-600', action: () => onNavigate('demandes') },
+                                    { label: 'Sous-traitants', icon: '👥', color: 'from-purple-500 to-purple-600', action: () => onNavigate('soustraitants') },
+                                    { label: 'Alertes', icon: '🔔', color: 'from-red-500 to-red-600', action: () => onNavigate('alertes') },
+                                ].map((a, i) => (
+                                    <button key={i} onClick={a.action} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 card-hover transition-all flex flex-col items-center text-center group">
+                                        <div className={`w-12 h-12 rounded-xl bg-gradient-to-r ${a.color} flex items-center justify-center mb-3 group-hover:scale-110 transition-transform text-xl`}>
+                                            {a.icon}
+                                        </div>
+                                        <span className="text-sm font-medium text-gray-700">{a.label}</span>
+                                    </button>
+                                ))}
+                            </div>
+
+                            {/* Content Grid */}
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                {/* Demandes */}
+                                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                                    <div className="p-5 border-b border-gray-100 flex items-center justify-between">
+                                        <h2 className="text-lg font-semibold text-gray-800">Demandes récentes</h2>
+                                        <button onClick={() => onNavigate('demandes')} className="text-sm text-novanx-blue hover:underline">Voir tout →</button>
+                                    </div>
+                                    <div className="divide-y divide-gray-100">
+                                        {demandes.slice(0, 3).map(d => (
+                                            <div key={d.id} className="p-4 hover:bg-gray-50 transition-colors">
+                                                <div className="flex items-start justify-between">
+                                                    <div>
+                                                        <p className="font-medium text-gray-800">{d.type === 'acces' ? 'Droit d\'accès' : 'Suppression'}</p>
+                                                        <p className="text-sm text-gray-500">{d.demandeur}</p>
+                                                    </div>
+                                                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${d.statut === 'nouveau' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}`}>
+                                                        {d.statut === 'nouveau' ? 'Nouveau' : 'En cours'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Alertes */}
+                                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                                    <div className="p-5 border-b border-gray-100 flex items-center justify-between">
+                                        <h2 className="text-lg font-semibold text-gray-800">Alertes</h2>
+                                        <button onClick={() => onNavigate('alertes')} className="text-sm text-novanx-blue hover:underline">Voir tout →</button>
+                                    </div>
+                                    <div className="divide-y divide-gray-100">
+                                        {alertes.slice(0, 3).map(a => (
+                                            <div key={a.id} className={`p-4 hover:bg-gray-50 transition-colors ${!a.lu ? 'bg-blue-50/50' : ''}`}>
+                                                <div className="flex items-start gap-3">
+                                                    <div className={`w-2 h-2 rounded-full mt-2 ${a.priorite === 'haute' ? 'bg-red-500' : 'bg-amber-500'}`}></div>
+                                                    <div>
+                                                        <p className="font-medium text-gray-800">{a.titre}</p>
+                                                        <p className="text-sm text-gray-500">{a.message}</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Traitements */}
+                            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                                <div className="p-5 border-b border-gray-100 flex items-center justify-between">
+                                    <h2 className="text-lg font-semibold text-gray-800">Registre des traitements</h2>
+                                    <button onClick={() => onNavigate('traitements')} className="text-sm text-novanx-blue hover:underline">Voir tout →</button>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full">
+                                        <thead className="bg-gray-50">
+                                            <tr>
+                                                <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Traitement</th>
+                                                <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase hidden sm:table-cell">Base légale</th>
+                                                <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase hidden md:table-cell">Conservation</th>
+                                                <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Statut</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-gray-100">
+                                            {traitements.map(t => (
+                                                <tr key={t.id} className="hover:bg-gray-50 transition-colors">
+                                                    <td className="px-5 py-4">
+                                                        <p className="font-medium text-gray-800">{t.nom}</p>
+                                                        <p className="text-sm text-gray-500 hidden sm:block">{t.finalite}</p>
+                                                    </td>
+                                                    <td className="px-5 py-4 text-sm text-gray-600 hidden sm:table-cell">{t.baseLegale}</td>
+                                                    <td className="px-5 py-4 text-sm text-gray-600 hidden md:table-cell">{t.dureeConservation}</td>
+                                                    <td className="px-5 py-4">
+                                                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${t.statut === 'conforme' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
+                                                            {t.statut === 'conforme' ? 'Conforme' : 'À revoir'}
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </main>
+
+                    <Chatbot />
+                </div>
+            );
+        };
+
+        // ============ PAGE TRAITEMENTS ============
+        const TraitementsPage = ({ onBack }) => {
+            const { traitements, addTraitement } = useData();
+            const [showModal, setShowModal] = useState(false);
+            const [form, setForm] = useState({ nom: '', finalite: '', baseLegale: 'Contrat', dureeConservation: '', statut: 'attention' });
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                addTraitement({ ...form, categories: [] });
+                setShowModal(false);
+                setForm({ nom: '', finalite: '', baseLegale: 'Contrat', dureeConservation: '', statut: 'attention' });
+            };
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-4 sm:p-8">
+                    <div className="max-w-6xl mx-auto space-y-6 animate-fade-in">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                            <div>
+                                <button onClick={onBack} className="text-novanx-blue hover:underline mb-2">← Retour</button>
+                                <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Registre des traitements</h1>
+                            </div>
+                            <button onClick={() => setShowModal(true)} className="btn-primary text-white px-6 py-3 rounded-xl font-semibold">+ Nouveau</button>
+                        </div>
+
+                        <div className="grid gap-4">
+                            {traitements.map(t => (
+                                <div key={t.id} className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 card-hover transition-all">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                        <div>
+                                            <h3 className="font-semibold text-gray-800 text-lg">{t.nom}</h3>
+                                            <p className="text-sm text-gray-500">{t.finalite}</p>
+                                            <div className="flex flex-wrap gap-2 mt-2">
+                                                <span className="px-2 py-1 bg-blue-50 text-blue-700 rounded text-xs">{t.baseLegale}</span>
+                                                <span className="px-2 py-1 bg-gray-100 text-gray-600 rounded text-xs">{t.dureeConservation}</span>
+                                            </div>
+                                        </div>
+                                        <span className={`px-3 py-1 rounded-full text-sm font-medium ${t.statut === 'conforme' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
+                                            {t.statut === 'conforme' ? '✓ Conforme' : '⚠ À revoir'}
+                                        </span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nouveau traitement">
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Nom du traitement *</label>
+                                <input type="text" value={form.nom} onChange={e => setForm({...form, nom: e.target.value})} className="w-full px-4 py-3 border border-gray-200 rounded-xl" required />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Finalité *</label>
+                                <textarea value={form.finalite} onChange={e => setForm({...form, finalite: e.target.value})} className="w-full px-4 py-3 border border-gray-200 rounded-xl" rows="2" required />
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Base légale</label>
+                                    <select value={form.baseLegale} onChange={e => setForm({...form, baseLegale: e.target.value})} className="w-full px-4 py-3 border border-gray-200 rounded-xl">
+                                        <option>Contrat</option>
+                                        <option>Consentement</option>
+                                        <option>Obligation légale</option>
+                                        <option>Intérêt légitime</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Durée conservation</label>
+                                    <input type="text" value={form.dureeConservation} onChange={e => setForm({...form, dureeConservation: e.target.value})} placeholder="Ex: 5 ans" className="w-full px-4 py-3 border border-gray-200 rounded-xl" />
+                                </div>
+                            </div>
+                            <div className="flex justify-end gap-3 pt-4">
+                                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 border border-gray-200 rounded-xl">Annuler</button>
+                                <button type="submit" className="btn-primary text-white px-4 py-2 rounded-xl">Créer</button>
+                            </div>
+                        </form>
+                    </Modal>
+                    <Chatbot />
+                </div>
+            );
+        };
+
+        // ============ PAGE DEMANDES ============
+        const DemandesPage = ({ onBack }) => {
+            const { demandes, addDemande, updateDemande } = useData();
+            const [showModal, setShowModal] = useState(false);
+            const [form, setForm] = useState({ type: 'acces', demandeur: '', description: '' });
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                const now = new Date();
+                const limite = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+                addDemande({ ...form, dateReception: now.toISOString().split('T')[0], dateLimite: limite.toISOString().split('T')[0], statut: 'nouveau' });
+                setShowModal(false);
+                setForm({ type: 'acces', demandeur: '', description: '' });
+            };
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-4 sm:p-8">
+                    <div className="max-w-6xl mx-auto space-y-6 animate-fade-in">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                            <div>
+                                <button onClick={onBack} className="text-novanx-blue hover:underline mb-2">← Retour</button>
+                                <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Demandes de droits</h1>
+                            </div>
+                            <button onClick={() => setShowModal(true)} className="btn-primary text-white px-6 py-3 rounded-xl font-semibold">+ Nouvelle</button>
+                        </div>
+
+                        <div className="bg-gradient-to-r from-blue-50 to-green-50 rounded-xl p-4 border border-blue-200">
+                            <p className="font-semibold text-gray-800">⏱ Délai légal : 1 mois</p>
+                            <p className="text-sm text-gray-600">Vous devez répondre aux demandes dans un délai d'un mois maximum.</p>
+                        </div>
+
+                        <div className="grid gap-4">
+                            {demandes.map(d => (
+                                <div key={d.id} className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 card-hover transition-all">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                        <div>
+                                            <div className="flex items-center gap-2 mb-1">
+                                                <h3 className="font-semibold text-gray-800">{d.type === 'acces' ? '👁 Droit d\'accès' : '🗑 Suppression'}</h3>
+                                                <span className={`px-2 py-1 rounded-full text-xs font-medium ${d.statut === 'nouveau' ? 'bg-blue-100 text-blue-800' : d.statut === 'en_cours' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'}`}>
+                                                    {d.statut === 'nouveau' ? 'Nouveau' : d.statut === 'en_cours' ? 'En cours' : 'Terminé'}
+                                                </span>
+                                            </div>
+                                            <p className="text-sm text-gray-500">{d.demandeur}</p>
+                                            <p className="text-sm text-gray-600 mt-1">{d.description}</p>
+                                        </div>
+                                        <div className="flex gap-2">
+                                            {d.statut === 'nouveau' && (
+                                                <button onClick={() => updateDemande(d.id, { statut: 'en_cours' })} className="px-3 py-1.5 bg-amber-100 text-amber-700 rounded-lg text-sm hover:bg-amber-200">Commencer</button>
+                                            )}
+                                            {d.statut === 'en_cours' && (
+                                                <button onClick={() => updateDemande(d.id, { statut: 'termine' })} className="px-3 py-1.5 bg-green-100 text-green-700 rounded-lg text-sm hover:bg-green-200">Terminer</button>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nouvelle demande">
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Type de demande</label>
+                                <select value={form.type} onChange={e => setForm({...form, type: e.target.value})} className="w-full px-4 py-3 border border-gray-200 rounded-xl">
+                                    <option value="acces">Droit d'accès</option>
+                                    <option value="suppression">Droit à l'effacement</option>
+                                    <option value="rectification">Droit de rectification</option>
+                                    <option value="portabilite">Droit à la portabilité</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Email du demandeur *</label>
+                                <input type="email" value={form.demandeur} onChange={e => setForm({...form, demandeur: e.target.value})} className="w-full px-4 py-3 border border-gray-200 rounded-xl" required />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                                <textarea value={form.description} onChange={e => setForm({...form, description: e.target.value})} className="w-full px-4 py-3 border border-gray-200 rounded-xl" rows="2" />
+                            </div>
+                            <div className="flex justify-end gap-3 pt-4">
+                                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 border border-gray-200 rounded-xl">Annuler</button>
+                                <button type="submit" className="btn-primary text-white px-4 py-2 rounded-xl">Créer</button>
+                            </div>
+                        </form>
+                    </Modal>
+                    <Chatbot />
+                </div>
+            );
+        };
+
+        // ============ PAGE SOUS-TRAITANTS ============
+        const SousTraitantsPage = ({ onBack }) => {
+            const { sousTraitants } = useData();
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-4 sm:p-8">
+                    <div className="max-w-6xl mx-auto space-y-6 animate-fade-in">
+                        <div>
+                            <button onClick={onBack} className="text-novanx-blue hover:underline mb-2">← Retour</button>
+                            <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Sous-traitants</h1>
+                            <p className="text-gray-500">Gérez vos prestataires qui traitent des données personnelles</p>
+                        </div>
+
+                        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {sousTraitants.map(s => (
+                                <div key={s.id} className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 card-hover transition-all">
+                                    <div className="flex items-start justify-between mb-3">
+                                        <h3 className="font-semibold text-gray-800">{s.nom}</h3>
+                                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${s.niveauRisque === 'faible' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
+                                            Risque {s.niveauRisque}
+                                        </span>
+                                    </div>
+                                    <p className="text-sm text-gray-500">{s.service}</p>
+                                    <p className="text-sm text-gray-500">📍 {s.pays}</p>
+                                    <div className="mt-3 pt-3 border-t border-gray-100">
+                                        <span className={`text-sm ${s.clausesContractuelles ? 'text-green-600' : 'text-red-600'}`}>
+                                            {s.clausesContractuelles ? '✓ DPA signé' : '✗ DPA manquant'}
+                                        </span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                    <Chatbot />
+                </div>
+            );
+        };
+
+        // ============ PAGE ALERTES ============
+        const AlertesPage = ({ onBack }) => {
+            const { alertes, markAlertRead } = useData();
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-4 sm:p-8">
+                    <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
+                        <div>
+                            <button onClick={onBack} className="text-novanx-blue hover:underline mb-2">← Retour</button>
+                            <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Alertes et rappels</h1>
+                        </div>
+
+                        <div className="space-y-4">
+                            {alertes.map(a => (
+                                <div key={a.id} className={`bg-white rounded-xl p-5 shadow-sm border transition-all ${!a.lu ? 'border-l-4 border-l-red-500' : 'border-gray-100'}`}>
+                                    <div className="flex items-start justify-between">
+                                        <div className="flex items-start gap-3">
+                                            <div className={`w-3 h-3 rounded-full mt-1.5 ${a.priorite === 'haute' ? 'bg-red-500' : 'bg-amber-500'}`}></div>
+                                            <div>
+                                                <h3 className="font-semibold text-gray-800">{a.titre}</h3>
+                                                <p className="text-sm text-gray-600 mt-1">{a.message}</p>
+                                            </div>
+                                        </div>
+                                        {!a.lu && (
+                                            <button onClick={() => markAlertRead(a.id)} className="text-sm text-novanx-blue hover:underline">Marquer lu</button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                    <Chatbot />
+                </div>
+            );
+        };
+
+        // ============ APP PRINCIPALE ============
+        const App = () => {
+            const [page, setPage] = useState('dashboard');
+
+            return (
+                <AuthProvider>
+                    <DataProvider>
+                        <AppContent page={page} setPage={setPage} />
+                    </DataProvider>
+                </AuthProvider>
+            );
+        };
+
+        const AppContent = ({ page, setPage }) => {
+            const { isAuthenticated, loading } = useAuth();
+
+            if (loading) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center">
+                        <div className="text-center">
+                            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-novanx-blue to-novanx-green flex items-center justify-center mx-auto mb-4 animate-pulse text-white font-bold text-xl">N</div>
+                            <p className="text-gray-500">Chargement...</p>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (!isAuthenticated) return <LoginPage />;
+
+            switch (page) {
+                case 'traitements': return <TraitementsPage onBack={() => setPage('dashboard')} />;
+                case 'demandes': return <DemandesPage onBack={() => setPage('dashboard')} />;
+                case 'soustraitants': return <SousTraitantsPage onBack={() => setPage('dashboard')} />;
+                case 'alertes': return <AlertesPage onBack={() => setPage('dashboard')} />;
+                default: return <Dashboard onNavigate={setPage} />;
+            }
+        };
+
+        // ============ RENDER ============
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
